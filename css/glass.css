@@ -227,5 +227,15 @@ main.enter > *:nth-child(n+6) { animation-delay: .25s; }
 .chev { display: inline-block; font-size: 1em; color: var(--mut); transition: transform .36s var(--ease-glass); }
 .gblock.open .chev { transform: rotate(180deg); }
 .gblock > .tiles { display: none; padding: 0 14px 14px; }
-.gblock.open > .tiles { display: grid; animation: cascade-in .45s var(--ease-glass) both; }
+.gblock.open > .tiles { display: grid; }
+.gblock.opening > .tiles { animation: cascade-in .45s var(--ease-glass) both; }
 .gblock .tile { box-shadow: none; }
+
+/* суміжність і картки */
+.tile.far { opacity: .5; } .tile.far:hover { opacity: .85; }
+.clusters { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 2px 4px 6px; }
+.cchip { border: 1px dashed var(--pri-border); background: var(--acc2); color: var(--acc); border-radius: 999px; padding: 3px 12px; font: 600 .85em var(--font-heading); letter-spacing: .03em; cursor: pointer; }
+.cchip:hover { border-style: solid; }
+.cardsblock .cardsrow { padding: 0 20px 16px 82px; justify-content: space-between; }
+.phase.cards { color: var(--accent-amber, #ffd27f); }
+@media (max-width: 640px) { .cardsblock .cardsrow { padding: 0 12px 12px; } }

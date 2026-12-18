@@ -12,6 +12,34 @@ const BLOCKS = { 'Університет': '🎓', 'Програмування':
 /* старі назви груп (у т. ч. у вже імпортованих модулях) → нові блоки */
 const GROUP_ALIAS = { 'Робота': 'Програмування', 'Мої проєкти': 'Програмування' };
 const groupOf = m => { const g = m.group || 'Інше'; return GROUP_ALIAS[g] || (GROUPS.includes(g) ? g : 'Інше'); };
+/* Суміжні предмети: що з чим можна вчити разом. Предмет може бути в кількох наборах.
+   Групи без наборів (Аналітика, Інфраструктура) — усе в них суміжне. */
+const CLUSTERS = {
+  'Університет': [
+    ['Спортивна підготовка', ['uni-6', 'uni-3', 'uni-4']],
+    ['Медицина й відновлення', ['uni-4', 'uni-10', 'uni-5']],
+    ['Здоров’я і харчування', ['uni-9', 'uni-8', 'uni-4']]
+  ],
+  'Програмування': [
+    ['Код і алгоритми', ['python', 'algo']],
+    ['Робочі системи й проєкти', ['work-lcrm', 'mine', 'python']]
+  ],
+  'Мови': [['English', ['en']], ['Español', ['es']]]
+};
+const MAX_BLOCKS = 3;
+const NC = i => i.kind !== 'cards';           // картки живуть в окремому блоці
+function clustersOf(g) {
+  const ids = LP.modules.filter(m => groupOf(m) === g).map(m => m.id);
+  const cl = (CLUSTERS[g] || []).map(([n, c]) => [n, c.filter(id => ids.includes(id))]).filter(([, c]) => c.length);
+  if (!cl.length) return [[g, ids]];
+  const known = new Set(cl.flatMap(([, c]) => c));
+  ids.filter(id => !known.has(id)).forEach(id => cl.push([modById(id).name, [id]]));   // новий предмет — окремо
+  return cl;
+}
+const compatible = (g, ids) => clustersOf(g).some(([, c]) => ids.every(id => c.includes(id)));
+const pickGroup = p => p.startsWith('group:') ? p.slice(6) : (modById(p.split('/')[0]) ? groupOf(modById(p.split('/')[0])) : null);
+const pickedMods = (set, g) => [...new Set([...set].filter(p => !p.startsWith('group:') && pickGroup(p) === g).map(p => p.split('/')[0]))];
+const LAST_CLUSTER = {};
 const groupsList = () => GROUPS.map(g => [g, LP.modules.filter(m => groupOf(m) === g)]).filter(([, l]) => l.length);
 const KIND = { quiz: 'Тест', truefalse: 'Правда чи ні', cloze: 'Пропуск', match: 'Відповідність', cards: 'Картка', open: 'Відкрите питання', sheet: 'Конспект' };
 const COST = { cards: 25, truefalse: 25, quiz: 45, cloze: 40, match: 90, open: 150 }; // секунди на крок
@@ -62,22 +90,21 @@ function mixKinds(items) {
 }
 /* Цілий блок: 3 випадкові теми з різних предметів блоку (де є нове або борги). */
 function randomFromGroup(g, n = 3) {
-  const mods = shuffle(LP.modules.filter(m => groupOf(m) === g));
-  const per = mods.map(m => [m, shuffle(m.topics.filter(t => t.items.some(i => LP.isNew(i.id) || LP.isDue(i.id))))]).filter(([, ts]) => ts.length);
-  const out = [];
+  const fresh = m => shuffle(m.topics.filter(t => t.items.some(i => NC(i) && (LP.isNew(i.id) || LP.isDue(i.id)))));
+  const cls = shuffle(clustersOf(g)).map(([, ids]) => ids.map(modById).filter(Boolean)).filter(ms => ms.some(m => fresh(m).length));
+  if (!cls.length) return [];
+  const mods = shuffle(cls[0]); LAST_CLUSTER[g] = mods;
+  const per = mods.map(m => [m, fresh(m)]).filter(([, ts]) => ts.length), out = [];
   for (let k = 0; out.length < n && per.some(([, ts]) => ts.length > k); k++)
     per.forEach(([m, ts]) => { if (out.length < n && ts[k]) out.push({ m, t: ts[k] }); });
   return out;
 }
 /* Випадкові теми: 3 теми з різних предметів, де ще є що вчити або повторювати. */
-function randomPick(n = 3) {
-  const cands = LP.modules.map(m => [m, shuffle(m.topics.filter(t => t.items.some(i => LP.isNew(i.id) || LP.isDue(i.id))))]).filter(([, ts]) => ts.length);
-  const pick = shuffle(cands).slice(0, n).map(([m, ts]) => m.id + '/' + ts[0].id);
-  if (pick.length < n) { // предметів замало — добираємо ще теми з уже обраних
-    const rest = shuffle(cands.flatMap(([m, ts]) => ts.slice(1).map(t => m.id + '/' + t.id)));
-    pick.push(...rest.slice(0, n - pick.length));
-  }
-  return pick;
+function randomPick(n = 3) {   // до 3 різних блоків, у кожному — випадкова тема з одного набору суміжних
+  const groups = shuffle(GROUPS.filter(g => LP.modules.some(m => groupOf(m) === g)));
+  const out = [];
+  for (const g of groups) { if (out.length >= n) break; const t = randomFromGroup(g, 1)[0]; if (t) out.push(t.m.id + '/' + t.t.id); }
+  return out;
 }
 /* pick: "modId" (сам добирає теми) або "modId/topicId" (конкретна тема). */
 function selectedTopics(pick) {
@@ -87,8 +114,8 @@ function selectedTopics(pick) {
     const [mid, tid] = p.split('/'); const m = modById(mid); if (!m) return;
     if (tid) { const t = topicOf(m, tid); if (t) out.push({ m, t }); return; }
     // авто: спершу теми з боргами, далі перша тема, де ще є нове
-    const withDue = m.topics.filter(t => t.items.some(i => LP.isDue(i.id)));
-    const next = m.topics.find(t => t.items.some(i => LP.isNew(i.id)) || (t.cheatsheet && sheetFresh(m, t) && !t.items.length));
+    const withDue = m.topics.filter(t => t.items.some(i => NC(i) && LP.isDue(i.id)));
+    const next = m.topics.find(t => t.items.some(i => NC(i) && LP.isNew(i.id)) || (t.cheatsheet && sheetFresh(m, t) && !t.items.some(NC)));
     const chosen = [...new Set([...(next ? [next] : []), ...withDue])].slice(0, 2);
     (chosen.length ? chosen : m.topics.slice(0, 1)).forEach(t => out.push({ m, t }));
   });
@@ -96,14 +123,15 @@ function selectedTopics(pick) {
 }
 
 function buildPlan(pick, minutes) {
-  const B = minutes * 60, topics = selectedTopics(pick);
+  const B = minutes * 60;
+  const topics = selectedTopics(pick).map(x => ({ m: x.m, t: Object.assign({}, x.t, { items: x.t.items.filter(NC) }) }));
   const mods = [...new Set(topics.map(x => x.m))];
   const steps = [], used = new Set();
   const add = (s, phase) => { s.phase = phase; steps.push(s); if (s.id) used.add(s.id); return s.cost; };
 
   // 1) повторення: усе, що «на сьогодні» в обраних модулях, найстаріше першим
   let rev = 0;
-  const due = mods.flatMap(allItems).filter(i => LP.isDue(i.id)).sort((a, b) => S.srs[a.id].due.localeCompare(S.srs[b.id].due));
+  const due = mods.flatMap(allItems).filter(i => NC(i) && LP.isDue(i.id)).sort((a, b) => S.srs[a.id].due.localeCompare(S.srs[b.id].due));
   for (const it of due) { if (rev >= B * 0.3) break; rev += add({ t: 'item', id: it.id, cost: COST[it.kind] || 40 }, 'review'); }
 
   // 3) контроль: те, що вже бачив, але ще не вивчив (коробки 1–3), з обраних тем
@@ -122,15 +150,15 @@ function buildPlan(pick, minutes) {
     spent += b;
   });
   // часу лишилось — беремо наступні теми тих самих предметів (лише для авто-вибору)
-  const autoMods = pick.flatMap(p => p.startsWith('group:') ? shuffle(LP.modules.filter(m => groupOf(m) === p.slice(6))) : p.includes('/') ? [] : [modById(p)]).filter(Boolean);
-  const chosen = new Set(topics.map(x => x.t));
+  const autoMods = pick.flatMap(p => p.startsWith('group:') ? (LAST_CLUSTER[p.slice(6)] || []) : p.includes('/') ? [] : [modById(p)]).filter(Boolean);
+  const chosen = new Set(topics.map(x => x.m.id + '/' + x.t.id));
   const reserve = Math.min(checkBudget, learning.reduce((s, i) => s + (COST[i.kind] || 40), 0));
   for (let guard = 0; guard < 30 && rev + spent + reserve < B * 0.92; guard++) {
     let added = false;
     for (const m of autoMods) {
-      const t = m.topics.find(t => !chosen.has(t) && t.items.some(i => LP.isNew(i.id) && !used.has(i.id)));
+      const t = m.topics.find(t => !chosen.has(m.id + '/' + t.id) && t.items.some(i => NC(i) && LP.isNew(i.id) && !used.has(i.id)));
       if (!t) continue;
-      chosen.add(t); topics.push({ m, t }); added = true;
+      chosen.add(m.id + '/' + t.id); topics.push({ m, t: Object.assign({}, t, { items: t.items.filter(NC) }) }); added = true;
       const cap = B - rev - spent - reserve; let b = 0;
       if (t.cheatsheet && sheetFresh(m, t) && sheetCost(t) < cap) b += add({ t: 'sheet', mod: m.id, topic: t.id, cost: sheetCost(t) }, 'new');
       for (const it of mixKinds(t.items.filter(i => LP.isNew(i.id) && !used.has(i.id)))) {
@@ -153,6 +181,24 @@ function buildPlan(pick, minutes) {
   const order = { review: 0, new: 1, check: 2 };
   steps.sort((a, b) => order[a.phase] - order[b.phase]);
   return { steps, topics: topics.map(x => x.m.id + '/' + x.t.id), budget: B };
+}
+/* Картки окремо: спершу ті, що на сьогодні, далі нові. Обсяг — обране на головній або все. */
+function cardScope(pick) {
+  if (!pick.length) return LP.modules.flatMap(allItems);
+  return pick.flatMap(p => {
+    if (p.startsWith('group:')) return LP.modules.filter(m => groupOf(m) === p.slice(6)).flatMap(allItems);
+    const [mid, tid] = p.split('/'), m = modById(mid); if (!m) return [];
+    return tid ? (topicOf(m, tid) || { items: [] }).items : allItems(m);
+  });
+}
+function cardStats(pick) { const c = cardScope(pick).filter(i => i.kind === 'cards'); return { due: c.filter(i => LP.isDue(i.id)).length, fresh: c.filter(i => LP.isNew(i.id)).length, total: c.length }; }
+function buildCardsPlan(pick, minutes) {
+  const B = minutes * 60, cards = [...new Set(cardScope(pick))].filter(i => i.kind === 'cards');
+  const due = cards.filter(i => LP.isDue(i.id)).sort((a, b) => S.srs[a.id].due.localeCompare(S.srs[b.id].due));
+  const fresh = shuffle(cards.filter(i => LP.isNew(i.id)));
+  const steps = []; let t = 0;
+  for (const it of [...due, ...fresh]) { if (t >= B) break; t += COST.cards; steps.push({ t: 'item', id: it.id, cost: COST.cards, phase: 'cards' }); }
+  return { steps, topics: [], budget: B };
 }
 function planSummary(plan) {
   const sum = p => plan.steps.filter(s => s.phase === p).reduce((a, s) => a + s.cost, 0);
@@ -196,16 +242,32 @@ function viewToday() {
   ${uni.status === 'error' ? `<p class="warn">Не вдалось завантажити лекції з lektsii: ${esc(uni.error)}</p>` : ''}
   </div>
 
+  ${cardsBlock()}
+
   <div class="launch card" id="launch"></div>`;
 
   $('#dropSes') && $('#dropSes').addEventListener('click', () => { S.session = null; LP.save(); render(); });
   $$('.gopen').forEach(h => h.addEventListener('click', () => {
     const g = h.dataset.group, set = new Set(S.openGroups || []);
     set.has(g) ? set.delete(g) : set.add(g); S.openGroups = [...set]; LP.save();
-    const sec = h.closest('.gblock'), open = sec.classList.toggle('open');
+    const sec = h.closest('.gblock'), open = sec.classList.toggle('open'); if (open) { sec.classList.add('opening'); setTimeout(() => sec.classList.remove('opening'), 500); }
     h.setAttribute('aria-expanded', open); h.firstChild.textContent = open ? 'Згорнути ' : 'Обрати конкретне ';
   }));
   $$('.gpick').forEach(h => h.addEventListener('click', () => togglePick('group:' + h.dataset.group)));
+  $$('.cchip').forEach(c => c.addEventListener('click', () => {
+    const g = c.dataset.group, set = new Set(S.pick);
+    const groups = new Set([...set].map(pickGroup).filter(Boolean));
+    if (!groups.has(g) && groups.size >= MAX_BLOCKS) return toast(`Максимум ${MAX_BLOCKS} блоки за раз`);
+    [...set].forEach(p => pickGroup(p) === g && set.delete(p));
+    c.dataset.ids.split(',').forEach(id => set.add(id));
+    S.pick = [...set]; LP.save(); const y = scrollY; viewToday(); scrollTo(0, y);
+  }));
+  $$('[data-cmin]').forEach(b => b.addEventListener('click', () => { S.cardMin = +b.dataset.cmin; LP.save(); const y = scrollY; viewToday(); scrollTo(0, y); }));
+  $('#cardsGo') && $('#cardsGo').addEventListener('click', () => {
+    const p = buildCardsPlan(S.pick, S.cardMin || 10);
+    if (!p.steps.length) return toast('Карток на сьогодні немає');
+    startSession(p);
+  });
   $$('.tile').forEach(el => {
     $('.tile-main', el).addEventListener('click', () => togglePick(el.dataset.mod));
     $('.tile-more', el).addEventListener('click', e => { e.stopPropagation(); el.classList.toggle('open'); });
@@ -227,7 +289,20 @@ function groupBlock(g, list, pick) {
       </button>
       <button class="gopen" data-group="${esc(g)}" aria-expanded="${open}">${open ? 'Згорнути' : 'Обрати конкретне'} <span class="chev">▾</span></button>
     </div>
-    <div class="tiles">${list.map(m => tile(m, pick)).join('')}</div>
+    <div class="tiles">${clustersOf(g).length > 1 ? `<div class="clusters"><span class="muted sm">Суміжні разом:</span> ${clustersOf(g).map(([n, ids]) => `<button class="cchip" data-group="${esc(g)}" data-ids="${esc(ids.join(','))}" title="${esc(ids.map(id => modById(id).name).join(', '))}">${esc(n)}</button>`).join('')}</div>` : ''}${list.map(m => tile(m, pick)).join('')}</div>
+  </section>`;
+}
+function cardsBlock() {
+  const c = cardStats(S.pick), cm = S.cardMin || 10;
+  return `<section class="gblock cardsblock">
+    <div class="ghead"><div class="gpick" style="cursor:default">
+      <span class="gico">🃏</span>
+      <span class="tt"><b>Картки</b><span class="muted sm">${S.pick.length ? 'з обраних блоків' : 'з усіх предметів'} · ${c.due ? `<em class="due">${c.due} на сьогодні</em> · ` : ''}${c.fresh} нових · ${c.total} усього</span>
+        <span class="muted sm">Окреме тренування: питання → згадав відповідь → «Знав» чи «Не знав». В основних сесіях карток немає.</span></span></div></div>
+    <div class="row cardsrow">
+      <div class="seg" role="group" aria-label="Тривалість карток">${[5, 10, 15].map(n => `<button data-cmin="${n}" aria-pressed="${n === cm}">${n} хв</button>`).join('')}</div>
+      <button class="btn pri" id="cardsGo" ${c.due + c.fresh ? '' : 'disabled'}>🃏 Гортати картки · ${cm} хв</button>
+    </div>
   </section>`;
 }
 function dueTotal() { let n = 0; IDX.forEach((v, id) => { if (LP.isDue(id)) n++; }); return n; }
@@ -243,7 +318,8 @@ function deadlinesBlock(uni) {
 function tile(m, pick) {
   const st = stats(allItems(m));
   const on = pick.has(m.id), partial = !on && [...pick].some(p => p.startsWith(m.id + '/'));
-  return `<div class="tile${on ? ' on' : ''}${partial ? ' part' : ''}" data-mod="${esc(m.id)}" style="--c:${m.color || '#4f46e5'}">
+  const sel = pickedMods(pick, groupOf(m)), far = !on && !partial && sel.length && !compatible(groupOf(m), [...sel, m.id]);
+  return `<div class="tile${on ? ' on' : ''}${partial ? ' part' : ''}${far ? ' far' : ''}" title="${far ? 'Не суміжний з обраним: вибір у блоці заміниться' : ''}" data-mod="${esc(m.id)}" style="--c:${m.color || '#4f46e5'}">
     <button class="tile-main" aria-pressed="${on}">
       <span class="ico">${m.icon || '📘'}</span>
       <span class="tt"><b>${esc(m.name)}</b>
@@ -261,6 +337,18 @@ function tile(m, pick) {
 }
 function togglePick(key, tileEl) {
   const set = new Set(S.pick);
+  const g = pickGroup(key);
+  if (!set.has(key) && g) {
+    const groups = new Set([...set].map(pickGroup).filter(Boolean));
+    if (!groups.has(g) && groups.size >= MAX_BLOCKS) return toast(`Максимум ${MAX_BLOCKS} блоки за раз. Зніми один, щоб додати «${g}».`);
+    if (!key.startsWith('group:')) {
+      const mid = key.split('/')[0], others = pickedMods(set, g).filter(id => id !== mid);
+      if (others.length && !compatible(g, [...others, mid])) {
+        [...set].forEach(p => !p.startsWith('group:') && pickGroup(p) === g && p.split('/')[0] !== mid && set.delete(p));
+        toast(`«${modById(mid).name}» не суміжний з обраним — замінив вибір у блоці`);
+      }
+    }
+  }
   if (set.has(key)) set.delete(key);
   else {
     set.add(key);
@@ -328,7 +416,7 @@ function viewSession() {
   }
   if (ses.idx >= ses.steps.length) return viewDone();
   const step = ses.steps[ses.idx], data = stepData(step);
-  const phase = { review: 'Повторення', new: 'Нове', check: 'Закріплення', fix: 'Робота над помилками' }[step.phase];
+  const phase = { review: 'Повторення', new: 'Нове', check: 'Закріплення', fix: 'Робота над помилками', cards: '🃏 Картки' }[step.phase];
   app.innerHTML = `
   <div class="sesbar">
     <div class="sesinfo"><span class="phase ${step.phase}">${phase}</span>
@@ -521,7 +609,8 @@ function viewTopic(m, tid) {
     ${t.items.length ? `<h2>Питання теми</h2><div class="card list">${t.items.map(it => { const r = S.srs[it.id];
       return `<details class="qrow"><summary>${inline(promptText(it))} <span class="muted sm">${KIND[it.kind]}${r ? ' · коробка ' + r.box + ' · далі ' + r.due : ' · нове'}</span></summary><div class="md">${answerHtml(it)}</div></details>`; }).join('')}</div>` : ''}`;
   $('#train').addEventListener('click', () => {
-    const plan = buildPlan([m.id + '/' + t.id], 15);
+    let plan = buildPlan([m.id + '/' + t.id], 15);
+    if (!plan.steps.length) plan = buildCardsPlan([m.id + '/' + t.id], 10);
     if (!plan.steps.length) return toast('У цій темі поки нема чого тренувати');
     startSession(plan);
   });
