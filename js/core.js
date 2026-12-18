@@ -34,7 +34,13 @@ const LP = (() => {
   const KEY = 'np.v1';
   const state = Object.assign({ srs: {}, days: {}, read: {}, pick: [], minutes: 40 }, load());
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.warn(e); } }
+  const saveHooks = [];
+  function save() {
+    state.updated = Date.now();
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.warn(e); }
+    saveHooks.forEach(f => { try { f(); } catch (e) { console.warn(e); } });
+  }
+  function onSave(f) { saveHooks.push(f); }
 
   /* ── дати ── */
   function today(d = new Date()) { const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 10); }
@@ -116,5 +122,5 @@ const LP = (() => {
     return out.join('\n');
   }
 
-  return { modules, module, state, save, today, addDays, grade, isDue, isNew, mastered, day, addTime, streak, md, inline, esc, hash, INTERVALS };
+  return { modules, module, state, save, onSave, today, addDays, grade, isDue, isNew, mastered, day, addTime, streak, md, inline, esc, hash, INTERVALS };
 })();

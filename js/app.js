@@ -6,7 +6,13 @@ const { esc, md, inline } = LP;
 const S = LP.state;
 const app = $('#app');
 
-const GROUPS = ['Університет', 'Програмування', 'Інфраструктура', 'Робота', 'Мої проєкти', 'Мови', 'Інше'];
+const GROUPS = ['Університет', 'Програмування', 'Аналітика', 'Інфраструктура', 'Мови', 'Інше'];
+/* великі блоки, що розгортаються */
+const BLOCKS = { 'Університет': '🎓', 'Програмування': '💻', 'Мови': '🌍' };
+/* старі назви груп (у т. ч. у вже імпортованих модулях) → нові блоки */
+const GROUP_ALIAS = { 'Робота': 'Програмування', 'Мої проєкти': 'Програмування' };
+const groupOf = m => { const g = m.group || 'Інше'; return GROUP_ALIAS[g] || (GROUPS.includes(g) ? g : 'Інше'); };
+const groupsList = () => GROUPS.map(g => [g, LP.modules.filter(m => groupOf(m) === g)]).filter(([, l]) => l.length);
 const KIND = { quiz: 'Тест', truefalse: 'Правда чи ні', cloze: 'Пропуск', match: 'Відповідність', cards: 'Картка', open: 'Відкрите питання', sheet: 'Конспект' };
 const COST = { cards: 25, truefalse: 25, quiz: 45, cloze: 40, match: 90, open: 150 }; // секунди на крок
 
@@ -42,6 +48,28 @@ function clock(sec) { sec = Math.max(0, Math.round(sec)); return String(Math.flo
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2600); }
 
 /* ══════════ План сесії ══════════ */
+/* Різні види випробувань поспіль: від легших рівнів до складніших,
+   а всередині рівня типи чергуються (тест → пропуск → правда/ні → картка …). */
+function mixKinds(items) {
+  const out = [];
+  [...new Set(items.map(i => i.level || 1))].sort((a, b) => a - b).forEach(lv => {
+    const by = new Map();
+    shuffle(items.filter(i => (i.level || 1) === lv)).forEach(i => { if (!by.has(i.kind)) by.set(i.kind, []); by.get(i.kind).push(i); });
+    const queues = shuffle([...by.values()]);
+    while (queues.some(q => q.length)) queues.forEach(q => q.length && out.push(q.shift()));
+  });
+  return out;
+}
+/* Випадкові теми: 3 теми з різних предметів, де ще є що вчити або повторювати. */
+function randomPick(n = 3) {
+  const cands = LP.modules.map(m => [m, shuffle(m.topics.filter(t => t.items.some(i => LP.isNew(i.id) || LP.isDue(i.id))))]).filter(([, ts]) => ts.length);
+  const pick = shuffle(cands).slice(0, n).map(([m, ts]) => m.id + '/' + ts[0].id);
+  if (pick.length < n) { // предметів замало — добираємо ще теми з уже обраних
+    const rest = shuffle(cands.flatMap(([m, ts]) => ts.slice(1).map(t => m.id + '/' + t.id)));
+    pick.push(...rest.slice(0, n - pick.length));
+  }
+  return pick;
+}
 /* pick: "modId" (сам добирає теми) або "modId/topicId" (конкретна тема). */
 function selectedTopics(pick) {
   const out = [];
@@ -79,7 +107,7 @@ function buildPlan(pick, minutes) {
   topics.forEach(({ m, t }, k) => {
     let b = 0; const cap = per * (k + 1) - spent; // невитрачене переходить далі
     if (t.cheatsheet && sheetFresh(m, t)) b += add({ t: 'sheet', mod: m.id, topic: t.id, cost: sheetCost(t) }, 'new');
-    const fresh = t.items.filter(i => LP.isNew(i.id) && !used.has(i.id)).sort((a, b) => (a.level || 1) - (b.level || 1));
+    const fresh = mixKinds(t.items.filter(i => LP.isNew(i.id) && !used.has(i.id)));
     for (const it of fresh) { const c = COST[it.kind] || 40; if (b + c > cap && b > 0) break; b += add({ t: 'item', id: it.id, cost: c }, 'new'); }
     spent += b;
   });
@@ -95,7 +123,7 @@ function buildPlan(pick, minutes) {
       chosen.add(t); topics.push({ m, t }); added = true;
       const cap = B - rev - spent - reserve; let b = 0;
       if (t.cheatsheet && sheetFresh(m, t) && sheetCost(t) < cap) b += add({ t: 'sheet', mod: m.id, topic: t.id, cost: sheetCost(t) }, 'new');
-      for (const it of t.items.filter(i => LP.isNew(i.id) && !used.has(i.id)).sort((a, b) => (a.level || 1) - (b.level || 1))) {
+      for (const it of mixKinds(t.items.filter(i => LP.isNew(i.id) && !used.has(i.id)))) {
         const c = COST[it.kind] || 40; if (b + c > cap) break; b += add({ t: 'item', id: it.id, cost: c }, 'new');
       }
       spent += b;
@@ -129,7 +157,7 @@ function viewToday() {
   const dateStr = new Date().toLocaleDateString('uk-UA', { weekday: 'long', day: 'numeric', month: 'long' });
   const pick = new Set(S.pick);
   const resume = S.session && S.session.idx < S.session.steps.length;
-  const groups = GROUPS.map(g => [g, LP.modules.filter(m => (m.group || 'Інше') === g)]).filter(([, l]) => l.length);
+  const groups = groupsList();
   const uni = UNI.info;
 
   app.innerHTML = `
@@ -153,7 +181,7 @@ function viewToday() {
   <h2>Що сьогодні?</h2>
   <p class="muted">Обери предмети (сам підбере теми) або розгорни й познач конкретні теми.</p>
   <div id="picker">
-  ${groups.map(([g, list]) => `
+  ${groups.map(([g, list]) => BLOCKS[g] ? groupBlock(g, list, pick) : `
     <h3 class="grp">${esc(g)}</h3>
     <div class="tiles">${list.map(m => tile(m, pick)).join('')}</div>`).join('')}
   ${uni.status === 'loading' ? '<p class="muted">Підтягую університетські лекції з lektsii…</p>' : ''}
@@ -163,12 +191,31 @@ function viewToday() {
   <div class="launch card" id="launch"></div>`;
 
   $('#dropSes') && $('#dropSes').addEventListener('click', () => { S.session = null; LP.save(); render(); });
+  $$('.ghead').forEach(h => h.addEventListener('click', () => {
+    const g = h.dataset.group, set = new Set(S.openGroups || []);
+    set.has(g) ? set.delete(g) : set.add(g); S.openGroups = [...set]; LP.save();
+    h.parentElement.classList.toggle('open'); h.setAttribute('aria-expanded', h.parentElement.classList.contains('open'));
+  }));
   $$('.tile').forEach(el => {
     $('.tile-main', el).addEventListener('click', () => togglePick(el.dataset.mod));
     $('.tile-more', el).addEventListener('click', e => { e.stopPropagation(); el.classList.toggle('open'); });
     $$('.tchip', el).forEach(c => c.addEventListener('click', () => togglePick(el.dataset.mod + '/' + c.dataset.topic, el)));
   });
   renderLaunch();
+}
+function groupBlock(g, list, pick) {
+  const open = (S.openGroups || []).includes(g);
+  const all = list.flatMap(allItems), st = stats(all);
+  const chosen = list.filter(m => pick.has(m.id) || [...pick].some(p => p.startsWith(m.id + '/')));
+  return `<section class="gblock${open ? ' open' : ''}${chosen.length ? ' has' : ''}">
+    <button class="ghead" data-group="${esc(g)}" aria-expanded="${open}">
+      <span class="gico">${BLOCKS[g]}</span>
+      <span class="tt"><b>${esc(g)}</b><span class="muted sm">${list.length} предм. · ${st.due ? `<em class="due">${st.due} повторити</em> · ` : ''}${st.fresh} нових · ${st.pct}% вивчено</span>
+        ${chosen.length ? `<span class="gsel sm">Обрано: ${chosen.map(m => esc(m.icon + ' ' + m.name)).join(', ')}</span>` : ''}</span>
+      <span class="chev" aria-hidden="true">▾</span>
+    </button>
+    <div class="tiles">${list.map(m => tile(m, pick)).join('')}</div>
+  </section>`;
 }
 function dueTotal() { let n = 0; IDX.forEach((v, id) => { if (LP.isDue(id)) n++; }); return n; }
 function deadlinesBlock(uni) {
@@ -230,9 +277,17 @@ function renderLaunch() {
       ${s.check ? `<i class="c" style="flex:${s.check}">Закріплення ~${fmtMin(s.check)}</i>` : ''}
     </div>
     <div class="muted sm">${plan.topics.map(k => { const [a, b] = k.split('/'); const m = modById(a); return esc((m.icon || '') + ' ' + topicOf(m, b).name); }).join(' · ')}</div>` : ''}
-    <button class="btn pri big" id="go" ${s.n ? '' : 'disabled'}>Погнали · ${S.minutes} хв</button>`;
+    <div class="golaunch"><button class="btn pri big" id="go" ${s.n ? '' : 'disabled'}>Погнали · ${S.minutes} хв</button>
+    <button class="btn big dice" id="dice" title="3 випадкові теми з різних предметів">🎲 Випадкові теми</button></div>`;
   $$('[data-min]', box).forEach(b => b.addEventListener('click', () => { S.minutes = +b.dataset.min; LP.save(); renderLaunch(); }));
   $('#go').addEventListener('click', () => startSession(plan));
+  $('#dice').addEventListener('click', () => {
+    const pick = randomPick(3);
+    if (!pick.length) return toast('Усе вивчено й повторено — нема з чого вибирати');
+    const p = buildPlan(pick, S.minutes);
+    toast('🎲 ' + p.topics.map(k => { const [a, b] = k.split('/'); const m = modById(a); return m.icon + ' ' + topicOf(m, b).name; }).join(' · '));
+    startSession(p);
+  });
 }
 function startSession(plan) {
   S.session = { steps: plan.steps, idx: 0, elapsed: 0, budget: plan.budget, wrong: [], ok: 0, done: 0, started: LP.today() };
@@ -415,7 +470,7 @@ function norm(s) { return String(s || '').toLowerCase().normalize('NFC').replace
 function viewLibrary(mid, tid) {
   if (mid && tid) return viewTopic(modById(mid), tid);
   if (mid) return viewModule(modById(mid));
-  const groups = GROUPS.map(g => [g, LP.modules.filter(m => (m.group || 'Інше') === g)]).filter(([, l]) => l.length);
+  const groups = groupsList();
   app.innerHTML = `<h1>Матеріали</h1>
     <div class="search"><input id="q" type="search" placeholder="Пошук по всіх конспектах і питаннях…" autocomplete="off"></div>
     <div id="res"></div><div id="lib">
@@ -505,39 +560,30 @@ function viewSettings() {
   <div class="card stack"><div>Стан: <b>${{ ok: 'підтягнуто щойно', cache: 'з кешу', loading: 'завантажую…', error: 'помилка', idle: '—' }[u.status]}</b>${u.built ? ' · база зібрана ' + esc(u.built) : ''}${u.error ? ` · <span class="warn">${esc(u.error)}</span>` : ''}</div>
     <div class="muted sm">Лекції, тести й картки береться з сайту lektsii, який оновлює бот. Тут їх не треба редагувати.</div>
     <div><button class="btn" id="uniReload">Оновити зараз</button></div></div>
+  ${SYNC.settingsHtml()}
   <h2>Прогрес</h2>
-  <div class="card stack"><div class="muted sm">Прогрес живе в цьому браузері. Щоб перенести на телефон чи інший комп’ютер, експортуй файл і імпортуй там.</div>
-    <div class="row"><button class="btn" id="exp">Експорт прогресу</button><label class="btn">Імпорт прогресу<input type="file" id="imp" accept=".json" hidden></label><button class="btn bad" id="wipe">Скинути прогрес</button></div></div>
+  <div class="card stack"><div class="muted sm">Прогрес зберігається автоматично після кожної відповіді. Щоб він був спільним для всіх пристроїв, увімкни синхронізацію вище.</div>
+    <div class="row"><button class="btn bad sm" id="wipe">Скинути прогрес у цьому браузері</button></div></div>
   <h2>Власні модулі</h2>
   <div class="card stack"><div class="muted sm">JSON-файл модуля (формат описано в README репозиторію). Зберігається лише в цьому браузері, на сайт не публікується. Підходить для робочих матеріалів, яких не має бути у відкритому доступі.</div>
     ${custom.map(m => `<div class="row between"><span>${esc((m.icon || '📘') + ' ' + m.name)} <span class="muted sm">${(m.topics || []).length} тем</span></span><button class="btn sm bad" data-del="${esc(m.id)}">Видалити</button></div>`).join('')}
     <div><label class="btn">Додати модуль з файлу<input type="file" id="addMod" accept=".json" hidden></label></div></div>`;
+  SYNC.bind();
   $('#theme').value = document.documentElement.dataset.theme || '';
   $('#theme').addEventListener('change', e => { const v = e.target.value; if (v) { document.documentElement.dataset.theme = v; localStorage.setItem('np.theme', v); } else { delete document.documentElement.dataset.theme; localStorage.removeItem('np.theme'); } });
   $('#mins').addEventListener('change', e => { S.minutes = +e.target.value; LP.save(); });
   $('#uniReload').addEventListener('click', () => { UNI.load(onData); toast('Оновлюю…'); });
-  $('#exp').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify({ app: 'navchannya', v: 1, at: new Date().toISOString(), state: S, custom }, null, 1)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `navchannya-progress-${LP.today()}.json`; a.click();
-  });
-  $('#imp').addEventListener('change', async e => {
-    try { const j = JSON.parse(await e.target.files[0].text()); if (j.app !== 'navchannya') throw new Error('це не файл прогресу');
-      if (!confirm('Замінити прогрес у цьому браузері прогресом з файлу?')) return;
-      Object.keys(S).forEach(k => delete S[k]); Object.assign(S, j.state); LP.save();
-      if (j.custom) localStorage.setItem('np.custom', JSON.stringify(j.custom));
-      location.reload(); } catch (err) { toast('Не вдалось: ' + err.message); }
-  });
   $('#wipe').addEventListener('click', () => { if (confirm('Стерти весь прогрес у цьому браузері? Скасувати не можна.')) { localStorage.removeItem('np.v1'); location.reload(); } });
   $('#addMod').addEventListener('change', async e => {
     try { const m = JSON.parse(await e.target.files[0].text());
       if (!m.id || !m.name || !Array.isArray(m.topics)) throw new Error('потрібні поля id, name, topics');
-      const list = custom.filter(x => x.id !== m.id); list.push(m); localStorage.setItem('np.custom', JSON.stringify(list));
+      const list = custom.filter(x => x.id !== m.id); list.push(m); localStorage.setItem('np.custom', JSON.stringify(list)); LP.save();
       LP.module(JSON.parse(JSON.stringify(m)), 'custom'); reindex(); toast('Модуль «' + m.name + '» додано'); viewSettings();
     } catch (err) { toast('Не вдалось: ' + err.message); }
   });
   $$('[data-del]').forEach(b => b.addEventListener('click', () => {
     if (!confirm('Видалити модуль? Прогрес по ньому лишиться.')) return;
-    localStorage.setItem('np.custom', JSON.stringify(custom.filter(x => x.id !== b.dataset.del)));
+    localStorage.setItem('np.custom', JSON.stringify(custom.filter(x => x.id !== b.dataset.del))); LP.save();
     const i = LP.modules.findIndex(x => x.id === b.dataset.del); if (i >= 0) LP.modules.splice(i, 1);
     S.pick = S.pick.filter(p => p.split('/')[0] !== b.dataset.del); LP.save(); reindex(); viewSettings();
   }));

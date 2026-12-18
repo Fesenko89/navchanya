@@ -199,3 +199,25 @@ main.enter > *:nth-child(n+6) { animation-delay: .25s; }
 @media (prefers-reduced-motion: reduce) {
   .scene i, main > *, .tiles > .tile, .btn.big, .steps i, .prog i, .opt.wrong { animation: none !important; }
 }
+
+/* кнопки запуску: «Погнали» і «Випадкові теми» */
+.golaunch { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; margin-top: 12px; }
+.golaunch .btn.big { margin-top: 0; }
+.btn.dice { animation: none; justify-content: center; background: linear-gradient(135deg, rgba(180, 144, 245, .45), rgba(247, 168, 196, .4)); border-color: rgba(180, 144, 245, .5); box-shadow: 0 4px 24px rgba(180, 144, 245, .3), var(--reflection-inner); }
+.btn.dice:hover { box-shadow: 0 8px 40px rgba(180, 144, 245, .5), var(--reflection-inner); }
+@media (max-width: 640px) { .golaunch { grid-template-columns: 1fr 1fr; } .golaunch .btn.big { font-size: 1em; } }
+
+/* великі блоки: Університет, Програмування, Мови */
+.gblock { position: relative; margin: 14px 0; border-radius: 26px; border: 1px solid var(--glass-border); background: var(--panel);
+  -webkit-backdrop-filter: var(--blur-md); backdrop-filter: var(--blur-md); box-shadow: var(--sh); }
+.gblock::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--reflection); pointer-events: none; }
+.gblock.has { border-color: var(--pri-border); box-shadow: 0 0 0 1px var(--pri-border), var(--sh); }
+.ghead { position: relative; display: flex; gap: 14px; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: 16px 20px; cursor: pointer; color: var(--fg); }
+.ghead b { font-family: var(--font-heading); font-size: 1.35em; letter-spacing: .02em; }
+.gico { font-size: 1.9em; width: 1.4em; text-align: center; }
+.gsel { color: var(--acc); font-weight: 600; }
+.chev { margin-left: auto; font-size: 1.2em; color: var(--mut); transition: transform .36s var(--ease-glass); }
+.gblock.open .chev { transform: rotate(180deg); }
+.gblock > .tiles { display: none; padding: 0 14px 14px; }
+.gblock.open > .tiles { display: grid; animation: cascade-in .45s var(--ease-glass) both; }
+.gblock .tile { box-shadow: none; }
