@@ -247,8 +247,6 @@ function viewToday() {
   ${resume ? `<div class="card resume"><div><b>Незавершена сесія</b><div class="muted">${S.session.idx} з ${S.session.steps.length} кроків · ${fmtMin(S.session.elapsed)} пройдено</div></div>
     <div class="row"><button class="btn" id="dropSes">Скинути</button><a class="btn pri" href="#/session">Продовжити</a></div></div>` : ''}
 
-  ${deadlinesBlock(uni)}
-
   <h2>Що сьогодні?</h2>
   <p class="muted">Обери цілий блок — теми підберуться випадково. Або відкрий «Обрати конкретне» й познач предмет чи тему.</p>
   <div id="picker">
@@ -344,15 +342,6 @@ function cardsBlock() {
   </section>`;
 }
 function dueTotal() { let n = 0; IDX.forEach((v, id) => { if (LP.isDue(id)) n++; }); return n; }
-function deadlinesBlock(uni) {
-  const soon = uni.deadlines.filter(x => x.close - Date.now() / 1000 < 21 * 86400).slice(0, 4);
-  if (!soon.length && !uni.homework.length) return '';
-  const fmt = ts => new Date(ts * 1000).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  return `<div class="card dl"><b>📌 Університет: найближчі дедлайни</b><ul>
-    ${soon.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a> <span class="muted">· ${esc(x.course)} · до ${fmt(x.close)}</span></li>`).join('')}
-    ${uni.homework.slice(0, 3).map(h => `<li>${esc(h.task)}${h.deadline ? ` <span class="muted">· ${esc(h.deadline)}</span>` : ''}</li>`).join('')}
-  </ul></div>`;
-}
 function tile(m, pick) {
   const st = stats(allItems(m));
   const on = pick.has(m.id), partial = !on && [...pick].some(p => p.startsWith(m.id + '/'));
