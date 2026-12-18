@@ -239,3 +239,6 @@ main.enter > *:nth-child(n+6) { animation-delay: .25s; }
 .cardsblock .cardsrow { padding: 0 20px 16px 82px; justify-content: space-between; }
 .phase.cards { color: var(--accent-amber, #ffd27f); }
 @media (max-width: 640px) { .cardsblock .cardsrow { padding: 0 12px 12px; } }
+
+/* підказка над карткою */
+.step .ctx { font-size: .8em; color: var(--mut); margin: -2px 0 8px; line-height: 1.35; }

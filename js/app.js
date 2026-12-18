@@ -24,6 +24,11 @@ const CLUSTERS = {
     ['Код і алгоритми', ['python', 'algo']],
     ['Робочі системи й проєкти', ['work-lcrm', 'mine', 'python']]
   ],
+  'Аналітика': [
+    ['Таблиці й метрики', ['goit-sheets', 'analytics']],
+    ['SQL і BigQuery', ['goit-sql', 'analytics']],
+    ['BI і дашборди', ['goit-bi', 'goit-sheets']]
+  ],
   'Мови': [['English', ['en']], ['Español', ['es']]]
 };
 const MAX_BLOCKS = 3;
@@ -200,6 +205,16 @@ function buildCardsPlan(pick, minutes) {
   for (const it of [...due, ...fresh]) { if (t >= B) break; t += COST.cards; steps.push({ t: 'item', id: it.id, cost: COST.cards, phase: 'cards' }); }
   return { steps, topics: [], budget: B };
 }
+function mistakeList(pick) {
+  const seen = new Set();
+  return cardScope(pick).filter(i => !seen.has(i.id) && seen.add(i.id) && LP.isMistake(i.id))
+    .sort((a, b) => (S.srs[b.id].miss || 1) - (S.srs[a.id].miss || 1) || String(S.srs[a.id].last).localeCompare(String(S.srs[b.id].last)));
+}
+function buildFixPlan(pick, minutes) {
+  const B = minutes * 60, steps = []; let t = 0;
+  for (const it of mistakeList(pick)) { if (t >= B) break; const c = COST[it.kind] || 45; t += c; steps.push({ t: 'item', id: it.id, cost: c, phase: 'fix' }); }
+  return { steps, topics: [], budget: B };
+}
 function planSummary(plan) {
   const sum = p => plan.steps.filter(s => s.phase === p).reduce((a, s) => a + s.cost, 0);
   return { review: sum('review'), new: sum('new'), check: sum('check'), n: plan.steps.length };
@@ -242,6 +257,7 @@ function viewToday() {
   ${uni.status === 'error' ? `<p class="warn">Не вдалось завантажити лекції з lektsii: ${esc(uni.error)}</p>` : ''}
   </div>
 
+  ${fixBlock()}
   ${cardsBlock()}
 
   <div class="launch card" id="launch"></div>`;
@@ -263,6 +279,12 @@ function viewToday() {
     S.pick = [...set]; LP.save(); const y = scrollY; viewToday(); scrollTo(0, y);
   }));
   $$('[data-cmin]').forEach(b => b.addEventListener('click', () => { S.cardMin = +b.dataset.cmin; LP.save(); const y = scrollY; viewToday(); scrollTo(0, y); }));
+  $$('[data-fmin]').forEach(b => b.addEventListener('click', () => { S.fixMin = +b.dataset.fmin; LP.save(); const y = scrollY; viewToday(); scrollTo(0, y); }));
+  $('#fixGo') && $('#fixGo').addEventListener('click', () => {
+    const p = buildFixPlan(S.pick, S.fixMin || 10);
+    if (!p.steps.length) return toast('Помилок немає');
+    startSession(p);
+  });
   $('#cardsGo') && $('#cardsGo').addEventListener('click', () => {
     const p = buildCardsPlan(S.pick, S.cardMin || 10);
     if (!p.steps.length) return toast('Карток на сьогодні немає');
@@ -290,6 +312,22 @@ function groupBlock(g, list, pick) {
       <button class="gopen" data-group="${esc(g)}" aria-expanded="${open}">${open ? 'Згорнути' : 'Обрати конкретне'} <span class="chev">▾</span></button>
     </div>
     <div class="tiles">${clustersOf(g).length > 1 ? `<div class="clusters"><span class="muted sm">Суміжні разом:</span> ${clustersOf(g).map(([n, ids]) => `<button class="cchip" data-group="${esc(g)}" data-ids="${esc(ids.join(','))}" title="${esc(ids.map(id => modById(id).name).join(', '))}">${esc(n)}</button>`).join('')}</div>` : ''}${list.map(m => tile(m, pick)).join('')}</div>
+  </section>`;
+}
+function fixBlock() {
+  const list = mistakeList(S.pick), fm = S.fixMin || 10;
+  const byTopic = {}; list.forEach(i => { const d = IDX.get(i.id); if (d) { const k = d.mod.icon + ' ' + d.topic.name; byTopic[k] = (byTopic[k] || 0) + 1; } });
+  const top = Object.entries(byTopic).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  return `<section class="gblock cardsblock fixblock">
+    <div class="ghead"><div class="gpick" style="cursor:default">
+      <span class="gico">🛠</span>
+      <span class="tt"><b>Робота над помилками</b><span class="muted sm">${S.pick.length ? 'з обраних блоків' : 'з усіх предметів'} · ${list.length ? `<em class="due">${list.length} невиправлених</em>` : 'помилок немає 👌'}</span>
+        <span class="muted sm">Лише питання, де ти помилявся. Питання зникає звідси після двох правильних відповідей поспіль.</span>
+        ${top.length ? `<span class="muted sm">Найбільше: ${top.map(([k, n]) => esc(k) + ' — ' + n).join(' · ')}</span>` : ''}</span></div></div>
+    <div class="row cardsrow">
+      <div class="seg" role="group" aria-label="Тривалість роботи над помилками">${[5, 10, 15].map(n => `<button data-fmin="${n}" aria-pressed="${n === fm}">${n} хв</button>`).join('')}</div>
+      <button class="btn pri" id="fixGo" ${list.length ? '' : 'disabled'}>🛠 Виправити помилки · ${fm} хв</button>
+    </div>
   </section>`;
 }
 function cardsBlock() {
@@ -451,7 +489,8 @@ function viewSession() {
   renderStep($('#step'), step, data, ok => {
     if (step.t === 'item') {
       LP.grade(step.id, ok); ses.done++; if (ok) ses.ok++;
-      if (!ok && step.phase !== 'fix') { ses.wrong.push(step.id); ses.steps.push({ t: 'item', id: step.id, cost: step.cost, phase: 'fix' }); }
+      if (!ok) ses.wrong.push(step.id);
+      if (!ok && !step.again) ses.steps.push({ t: 'item', id: step.id, cost: step.cost, phase: 'fix', again: true });
     } else { S.read[step.mod + ':' + step.topic] = LP.today(); }
     LP.save();
   }, () => { flushTime(); ses.idx++; LP.save(); viewSession(); scrollTo(0, 0); });
@@ -556,13 +595,26 @@ function renderStep(el, step, data, onGrade, onNext) {
     });
   } else if (it.kind === 'cards' || it.kind === 'open') {
     const q = it.kind === 'cards' ? it.front : it.q, a = it.kind === 'cards' ? it.back : it.answer;
-    el.innerHTML = head(it.kind) + `<div class="q md">${md(q)}</div>${it.kind === 'open' ? '<textarea rows="4" placeholder="Спробуй відповісти своїми словами (необов’язково)"></textarea>' : ''}
+    el.innerHTML = head(it.kind) + `<div class="ctx">${esc(cardHint(data))}</div><div class="q md">${md(q)}</div>${it.kind === 'open' ? '<textarea rows="4" placeholder="Спробуй відповісти своїми словами (необов’язково)"></textarea>' : ''}
       <div class="answer md" hidden>${md(a)}</div>`;
     const f = foot(); const b = document.createElement('button'); b.className = 'btn pri'; b.id = 'flip'; b.textContent = 'Показати відповідь (пробіл)'; f.appendChild(b);
     b.addEventListener('click', () => { $('.answer', el).hidden = false; selfGrade(); });
   } else {
     el.innerHTML = head(it.kind) + `<pre>${esc(JSON.stringify(it, null, 2))}</pre>`; foot().appendChild(nextBtn());
   }
+}
+/* підказка над карткою: звідки питання і що треба зробити */
+function cardHint(d) {
+  const it = d.item, m = d.mod, t = d.topic, cyr = x => /[а-яіїєґ]/i.test(x || ''), lat = x => /[a-zñáéíóú]/i.test(x || '') && !cyr(x);
+  let task = it.hint;
+  if (!task && it.kind === 'open') task = 'Дай розгорнуту відповідь, потім звір';
+  if (!task && (m.id === 'es' || m.id === 'en')) {
+    const lang = m.id === 'es' ? 'іспанською' : 'англійською';
+    task = cyr(it.front) && lat(it.back) ? 'Переклади ' + lang : lat(it.front) && cyr(it.back) ? 'Переклади українською' : 'Згадай правило';
+  }
+  if (!task && /глосар/i.test(t.name)) task = 'Поясни термін';
+  if (!task) task = 'Згадай відповідь';
+  return `${m.icon || ''} ${m.name} · ${t.name} — ${task}`.trim();
 }
 function inlineHtml(escaped) { // текст уже екранований: лише **жирний** і `код`
   return escaped.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
@@ -679,10 +731,17 @@ function viewSettings() {
   $('#uniReload').addEventListener('click', () => { UNI.load(onData); toast('Оновлюю…'); });
   $('#wipe').addEventListener('click', () => { if (confirm('Стерти весь прогрес у цьому браузері? Скасувати не можна.')) { localStorage.removeItem('np.v1'); location.reload(); } });
   $('#addMod').addEventListener('change', async e => {
-    try { const m = JSON.parse(await e.target.files[0].text());
-      if (!m.id || !m.name || !Array.isArray(m.topics)) throw new Error('потрібні поля id, name, topics');
-      const list = custom.filter(x => x.id !== m.id); list.push(m); localStorage.setItem('np.custom', JSON.stringify(list)); LP.save();
-      LP.module(JSON.parse(JSON.stringify(m)), 'custom'); reindex(); toast('Модуль «' + m.name + '» додано'); viewSettings();
+    try { const data = JSON.parse(await e.target.files[0].text()), mods = Array.isArray(data) ? data : [data];
+      mods.forEach(m => { if (!m.id || !m.name || !Array.isArray(m.topics)) throw new Error('потрібні поля id, name, topics'); });
+      let list = JSON.parse(localStorage.getItem('np.custom') || '[]');
+      mods.forEach(m => { list = list.filter(x => x.id !== m.id); list.push(m); });
+      localStorage.setItem('np.custom', JSON.stringify(list));
+      mods.forEach(m => {
+        const n = LP.module(JSON.parse(JSON.stringify(m)), 'custom');
+        // питання, на які на курсі відповів неправильно, одразу йдуть у «Роботу над помилками»
+        n.topics.forEach(t => t.items.forEach(i => { if (i.missed && !S.srs[i.id]) S.srs[i.id] = { box: 1, seen: 1, ok: 0, miss: 1, due: LP.today(), last: LP.today() }; }));
+      });
+      LP.save(); reindex(); toast(mods.length > 1 ? `Додано модулів: ${mods.length}` : 'Модуль «' + mods[0].name + '» додано'); viewSettings();
     } catch (err) { toast('Не вдалось: ' + err.message); }
   });
   $$('[data-del]').forEach(b => b.addEventListener('click', () => {

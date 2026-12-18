@@ -51,7 +51,7 @@ const LP = (() => {
   const INTERVALS = [0, 1, 2, 4, 8, 16, 35];
   function grade(itemId, ok) {
     const r = state.srs[itemId] || { box: 0, seen: 0, ok: 0 };
-    r.seen++; if (ok) r.ok++;
+    r.seen++; if (ok) r.ok++; else r.miss = (r.miss || 0) + 1;
     r.box = ok ? Math.min(6, r.box + 1) : 1;
     r.due = addDays(today(), INTERVALS[r.box]);
     r.last = today();
@@ -63,6 +63,8 @@ const LP = (() => {
   }
   function isDue(itemId) { const r = state.srs[itemId]; return !!r && r.due <= today(); }
   function isNew(itemId) { return !state.srs[itemId]; }
+  /* активна помилка: колись відповів неправильно і ще не закріпив (дві правильні поспіль виводять із коробки ≤2) */
+  function isMistake(itemId) { const r = state.srs[itemId]; return !!r && ((r.miss || 0) > 0 || r.seen > r.ok) && r.box <= 2; }
   function mastered(itemId) { const r = state.srs[itemId]; return !!r && r.box >= 4; }
 
   function day(iso = today()) {
@@ -122,5 +124,5 @@ const LP = (() => {
     return out.join('\n');
   }
 
-  return { modules, module, state, save, onSave, today, addDays, grade, isDue, isNew, mastered, day, addTime, streak, md, inline, esc, hash, INTERVALS };
+  return { modules, module, state, save, onSave, today, addDays, grade, isDue, isNew, isMistake, mastered, day, addTime, streak, md, inline, esc, hash, INTERVALS };
 })();
