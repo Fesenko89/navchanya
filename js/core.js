@@ -30,6 +30,19 @@ const LP = (() => {
     return n;
   }
 
+  /* поглиблення наявних тем: розгорнутий розділ і додаткові питання */
+  function extend(modId, patch) {
+    const m = modules.find(x => x.id === modId); if (!m) return;
+    Object.entries(patch).forEach(([tid, p]) => {
+      const t = m.topics.find(x => x.id === tid); if (!t) return console.warn('extend: немає теми', modId, tid);
+      if (p.full) t.full = p.full;
+      (p.items || []).forEach(it => {
+        const id = m.id + ':' + t.id + ':' + hash(it.kind + itemKey(it));
+        if (!t.items.some(x => x.id === id)) t.items.push(Object.assign({}, it, { id }));
+      });
+    });
+  }
+
   /* ── сховище ── */
   const KEY = 'np.v1';
   const state = Object.assign({ srs: {}, days: {}, read: {}, pick: [], minutes: 40 }, load());
@@ -124,5 +137,5 @@ const LP = (() => {
     return out.join('\n');
   }
 
-  return { modules, module, state, save, onSave, today, addDays, grade, isDue, isNew, isMistake, mastered, day, addTime, streak, md, inline, esc, hash, INTERVALS };
+  return { modules, module, extend, state, save, onSave, today, addDays, grade, isDue, isNew, isMistake, mastered, day, addTime, streak, md, inline, esc, hash, INTERVALS };
 })();

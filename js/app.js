@@ -546,7 +546,7 @@ function renderStep(el, step, data, onGrade, onNext) {
   };
 
   if (step.t === 'sheet') {
-    el.innerHTML = head('sheet') + `<h2>${esc(data.topic.name)}</h2><div class="md">${md(data.topic.cheatsheet)}</div>`;
+    el.innerHTML = head('sheet') + `<h2>${esc(data.topic.name)}</h2><div class="md">${md(data.topic.cheatsheet)}</div>${data.topic.full && data.mod.group !== 'Університет' ? `<details class="more"><summary><b>Детальніше: розбір теми</b> <span class="muted sm">${Math.max(1, Math.round(data.topic.full.split(/\s+/).length / 150))} хв</span></summary><div class="md">${md(data.topic.full)}</div></details>` : ''}`;
     foot().appendChild(nextBtn('Прочитав → до питань'));
     grade(true); return;
   }
@@ -657,7 +657,7 @@ function viewTopic(m, tid) {
   app.innerHTML = `<p><a href="#/library/${encodeURIComponent(m.id)}">← ${esc(m.name)}</a></p><h1>${esc(t.name)}</h1>
     <div class="row"><button class="btn pri" id="train">Потренувати цю тему · 15 хв</button><span class="muted sm">${s.total} питань · ${s.pct}% вивчено</span></div>
     ${t.cheatsheet ? `<article class="card md">${md(t.cheatsheet)}</article>` : ''}
-    ${t.full ? `<details class="card"><summary><b>Повний конспект лекції</b> <span class="muted sm">${Math.round(t.full.split(/\s+/).length / 150)} хв читання</span></summary><div class="md">${md(t.full)}</div></details>` : ''}
+    ${t.full ? `<details class="card"><summary><b>${m.group === 'Університет' ? 'Повний конспект лекції' : 'Детальніше: розбір теми'}</b> <span class="muted sm">${Math.max(1, Math.ceil(t.full.split(/\s+/).length / 130))} хв читання</span></summary><div class="md">${md(t.full)}</div></details>` : ''}
     ${t.items.length ? `<h2>Питання теми</h2><div class="card list">${t.items.map(it => { const r = S.srs[it.id];
       return `<details class="qrow"><summary>${inline(promptText(it))} <span class="muted sm">${KIND[it.kind]}${r ? ' · коробка ' + r.box + ' · далі ' + r.due : ' · нове'}</span></summary><div class="md">${answerHtml(it)}</div></details>`; }).join('')}</div>` : ''}`;
   $('#train').addEventListener('click', () => {
