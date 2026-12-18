@@ -212,11 +212,19 @@ main.enter > *:nth-child(n+6) { animation-delay: .25s; }
   -webkit-backdrop-filter: var(--blur-md); backdrop-filter: var(--blur-md); box-shadow: var(--sh); }
 .gblock::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--reflection); pointer-events: none; }
 .gblock.has { border-color: var(--pri-border); box-shadow: 0 0 0 1px var(--pri-border), var(--sh); }
-.ghead { position: relative; display: flex; gap: 14px; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: 16px 20px; cursor: pointer; color: var(--fg); }
+.ghead { position: relative; display: flex; gap: 8px; align-items: center; padding: 6px 12px 6px 6px; }
+.gpick { flex: 1; display: flex; gap: 14px; align-items: center; text-align: left; background: none; border: 0; padding: 10px 14px; border-radius: 20px; cursor: pointer; color: var(--fg); min-width: 0; }
+.gpick:hover { background: var(--soft); }
+.gpick .check { width: 28px; height: 28px; }
+.gblock.on { border-color: var(--pri-border); background: color-mix(in srgb, var(--acc) 10%, var(--panel)); box-shadow: 0 0 0 1px var(--pri-border), 0 10px 40px var(--pri-glow); }
+.gblock.on .gpick .check { background: var(--pri); border-color: var(--pri-border); color: var(--pri-fg); }
+.gopen { flex: none; background: var(--soft); border: 1px solid var(--glass-border); border-radius: 999px; padding: 6px 14px; cursor: pointer; color: var(--mut); font-family: var(--font-heading); font-weight: 600; white-space: nowrap; }
+.gopen:hover { color: var(--acc); border-color: var(--pri-border); }
+@media (max-width: 640px) { .ghead { flex-wrap: wrap; padding: 6px; } .gpick { flex: 1 1 100%; } .gopen { margin: 0 0 8px 64px; padding: 4px 12px; font-size: .9em; } }
 .ghead b { font-family: var(--font-heading); font-size: 1.35em; letter-spacing: .02em; }
 .gico { font-size: 1.9em; width: 1.4em; text-align: center; }
 .gsel { color: var(--acc); font-weight: 600; }
-.chev { margin-left: auto; font-size: 1.2em; color: var(--mut); transition: transform .36s var(--ease-glass); }
+.chev { display: inline-block; font-size: 1em; color: var(--mut); transition: transform .36s var(--ease-glass); }
 .gblock.open .chev { transform: rotate(180deg); }
 .gblock > .tiles { display: none; padding: 0 14px 14px; }
 .gblock.open > .tiles { display: grid; animation: cascade-in .45s var(--ease-glass) both; }

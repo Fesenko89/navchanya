@@ -8,7 +8,7 @@ const app = $('#app');
 
 const GROUPS = ['Університет', 'Програмування', 'Аналітика', 'Інфраструктура', 'Мови', 'Інше'];
 /* великі блоки, що розгортаються */
-const BLOCKS = { 'Університет': '🎓', 'Програмування': '💻', 'Мови': '🌍' };
+const BLOCKS = { 'Університет': '🎓', 'Програмування': '💻', 'Аналітика': '📊', 'Інфраструктура': '🐳', 'Мови': '🌍', 'Інше': '📘' };
 /* старі назви груп (у т. ч. у вже імпортованих модулях) → нові блоки */
 const GROUP_ALIAS = { 'Робота': 'Програмування', 'Мої проєкти': 'Програмування' };
 const groupOf = m => { const g = m.group || 'Інше'; return GROUP_ALIAS[g] || (GROUPS.includes(g) ? g : 'Інше'); };
@@ -60,6 +60,15 @@ function mixKinds(items) {
   });
   return out;
 }
+/* Цілий блок: 3 випадкові теми з різних предметів блоку (де є нове або борги). */
+function randomFromGroup(g, n = 3) {
+  const mods = shuffle(LP.modules.filter(m => groupOf(m) === g));
+  const per = mods.map(m => [m, shuffle(m.topics.filter(t => t.items.some(i => LP.isNew(i.id) || LP.isDue(i.id))))]).filter(([, ts]) => ts.length);
+  const out = [];
+  for (let k = 0; out.length < n && per.some(([, ts]) => ts.length > k); k++)
+    per.forEach(([m, ts]) => { if (out.length < n && ts[k]) out.push({ m, t: ts[k] }); });
+  return out;
+}
 /* Випадкові теми: 3 теми з різних предметів, де ще є що вчити або повторювати. */
 function randomPick(n = 3) {
   const cands = LP.modules.map(m => [m, shuffle(m.topics.filter(t => t.items.some(i => LP.isNew(i.id) || LP.isDue(i.id))))]).filter(([, ts]) => ts.length);
@@ -74,6 +83,7 @@ function randomPick(n = 3) {
 function selectedTopics(pick) {
   const out = [];
   pick.forEach(p => {
+    if (p.startsWith('group:')) { out.push(...randomFromGroup(p.slice(6))); return; }
     const [mid, tid] = p.split('/'); const m = modById(mid); if (!m) return;
     if (tid) { const t = topicOf(m, tid); if (t) out.push({ m, t }); return; }
     // авто: спершу теми з боргами, далі перша тема, де ще є нове
@@ -112,7 +122,7 @@ function buildPlan(pick, minutes) {
     spent += b;
   });
   // часу лишилось — беремо наступні теми тих самих предметів (лише для авто-вибору)
-  const autoMods = pick.filter(p => !p.includes('/')).map(modById).filter(Boolean);
+  const autoMods = pick.flatMap(p => p.startsWith('group:') ? shuffle(LP.modules.filter(m => groupOf(m) === p.slice(6))) : p.includes('/') ? [] : [modById(p)]).filter(Boolean);
   const chosen = new Set(topics.map(x => x.t));
   const reserve = Math.min(checkBudget, learning.reduce((s, i) => s + (COST[i.kind] || 40), 0));
   for (let guard = 0; guard < 30 && rev + spent + reserve < B * 0.92; guard++) {
@@ -179,11 +189,9 @@ function viewToday() {
   ${deadlinesBlock(uni)}
 
   <h2>Що сьогодні?</h2>
-  <p class="muted">Обери предмети (сам підбере теми) або розгорни й познач конкретні теми.</p>
+  <p class="muted">Обери цілий блок — теми підберуться випадково. Або відкрий «Обрати конкретне» й познач предмет чи тему.</p>
   <div id="picker">
-  ${groups.map(([g, list]) => BLOCKS[g] ? groupBlock(g, list, pick) : `
-    <h3 class="grp">${esc(g)}</h3>
-    <div class="tiles">${list.map(m => tile(m, pick)).join('')}</div>`).join('')}
+  ${groups.map(([g, list]) => groupBlock(g, list, pick)).join('')}
   ${uni.status === 'loading' ? '<p class="muted">Підтягую університетські лекції з lektsii…</p>' : ''}
   ${uni.status === 'error' ? `<p class="warn">Не вдалось завантажити лекції з lektsii: ${esc(uni.error)}</p>` : ''}
   </div>
@@ -191,11 +199,13 @@ function viewToday() {
   <div class="launch card" id="launch"></div>`;
 
   $('#dropSes') && $('#dropSes').addEventListener('click', () => { S.session = null; LP.save(); render(); });
-  $$('.ghead').forEach(h => h.addEventListener('click', () => {
+  $$('.gopen').forEach(h => h.addEventListener('click', () => {
     const g = h.dataset.group, set = new Set(S.openGroups || []);
     set.has(g) ? set.delete(g) : set.add(g); S.openGroups = [...set]; LP.save();
-    h.parentElement.classList.toggle('open'); h.setAttribute('aria-expanded', h.parentElement.classList.contains('open'));
+    const sec = h.closest('.gblock'), open = sec.classList.toggle('open');
+    h.setAttribute('aria-expanded', open); h.firstChild.textContent = open ? 'Згорнути ' : 'Обрати конкретне ';
   }));
+  $$('.gpick').forEach(h => h.addEventListener('click', () => togglePick('group:' + h.dataset.group)));
   $$('.tile').forEach(el => {
     $('.tile-main', el).addEventListener('click', () => togglePick(el.dataset.mod));
     $('.tile-more', el).addEventListener('click', e => { e.stopPropagation(); el.classList.toggle('open'); });
@@ -204,16 +214,19 @@ function viewToday() {
   renderLaunch();
 }
 function groupBlock(g, list, pick) {
-  const open = (S.openGroups || []).includes(g);
-  const all = list.flatMap(allItems), st = stats(all);
+  const open = (S.openGroups || []).includes(g), whole = pick.has('group:' + g);
+  const st = stats(list.flatMap(allItems));
   const chosen = list.filter(m => pick.has(m.id) || [...pick].some(p => p.startsWith(m.id + '/')));
-  return `<section class="gblock${open ? ' open' : ''}${chosen.length ? ' has' : ''}">
-    <button class="ghead" data-group="${esc(g)}" aria-expanded="${open}">
-      <span class="gico">${BLOCKS[g]}</span>
-      <span class="tt"><b>${esc(g)}</b><span class="muted sm">${list.length} предм. · ${st.due ? `<em class="due">${st.due} повторити</em> · ` : ''}${st.fresh} нових · ${st.pct}% вивчено</span>
-        ${chosen.length ? `<span class="gsel sm">Обрано: ${chosen.map(m => esc(m.icon + ' ' + m.name)).join(', ')}</span>` : ''}</span>
-      <span class="chev" aria-hidden="true">▾</span>
-    </button>
+  return `<section class="gblock${open ? ' open' : ''}${whole ? ' on' : ''}${chosen.length ? ' has' : ''}">
+    <div class="ghead">
+      <button class="gpick" data-group="${esc(g)}" aria-pressed="${whole}" title="Обрати весь блок: теми підберуться випадково">
+        <span class="gico">${BLOCKS[g] || '📘'}</span>
+        <span class="tt"><b>${esc(g)}</b><span class="muted sm">${list.length} предм. · ${st.due ? `<em class="due">${st.due} повторити</em> · ` : ''}${st.fresh} нових · ${st.pct}% вивчено</span>
+          ${whole ? '<span class="gsel sm">🎲 Увесь блок — теми випадково</span>' : chosen.length ? `<span class="gsel sm">Обрано: ${chosen.map(m => esc(m.icon + ' ' + m.name)).join(', ')}</span>` : ''}</span>
+        <span class="check" aria-hidden="true">✓</span>
+      </button>
+      <button class="gopen" data-group="${esc(g)}" aria-expanded="${open}">${open ? 'Згорнути' : 'Обрати конкретне'} <span class="chev">▾</span></button>
+    </div>
     <div class="tiles">${list.map(m => tile(m, pick)).join('')}</div>
   </section>`;
 }
@@ -255,7 +268,9 @@ function togglePick(key, tileEl) {
     if (key.includes('/')) set.delete(mid);                    // конкретні теми замість авто
     else [...set].forEach(p => p.startsWith(mid + '/') && set.delete(p));
   }
-  S.pick = [...set].filter(p => modById(p.split('/')[0]));
+  if (key.startsWith('group:')) { if (set.has(key)) { const g = key.slice(6); [...set].forEach(p => !p.startsWith('group:') && modById(p.split('/')[0]) && groupOf(modById(p.split('/')[0])) === g && set.delete(p)); } }
+  else { const m = modById(key.split('/')[0]); if (m) set.delete('group:' + groupOf(m)); }   // конкретний вибір замість цілого блоку
+  S.pick = [...set].filter(p => p.startsWith('group:') ? BLOCKS[p.slice(6)] : modById(p.split('/')[0]));
   LP.save();
   const open = $$('.tile.open').map(e => e.dataset.mod);
   const y = scrollY; viewToday(); scrollTo(0, y);
