@@ -95,8 +95,11 @@ function mixKinds(items) {
   return out;
 }
 /* Цілий блок: 3 випадкові теми з різних предметів блоку (де є нове або борги). */
+/* Мови йдуть курсом: тема за темою, з того місця, де зупинився. Решта блоків — випадково. */
+const ORDERED_GROUPS = new Set(['Мови']);
 function randomFromGroup(g, n = 3) {
-  const fresh = m => shuffle(m.topics.filter(t => t.items.some(i => NC(i) && (LP.isNew(i.id) || LP.isDue(i.id)))));
+  const open = t => t.items.some(i => NC(i) && (LP.isNew(i.id) || LP.isDue(i.id)));
+  const fresh = m => ORDERED_GROUPS.has(g) ? courseOrder(m).filter(open) : shuffle(m.topics.filter(open));
   const cls = shuffle(clustersOf(g)).map(([, ids]) => ids.map(modById).filter(Boolean)).filter(ms => ms.some(m => fresh(m).length));
   if (!cls.length) return [];
   const mods = shuffle(cls[0]); LAST_CLUSTER[g] = mods;
@@ -111,6 +114,12 @@ function randomPick(n = 3) {   // до 3 різних блоків, у кожн�
   const out = [];
   for (const g of groups) { if (out.length >= n) break; const t = randomFromGroup(g, 1)[0]; if (t) out.push(t.m.id + '/' + t.t.id); }
   return out;
+}
+/* Порядок курсу: спершу перша тема, де ще є нове (поточна), далі наступні; теми лише з повтореннями — у кінці. */
+function courseOrder(m) {
+  const cur = m.topics.findIndex(t => t.items.some(i => NC(i) && LP.isNew(i.id)));
+  if (cur < 0) return m.topics.slice();
+  return [...m.topics.slice(cur), ...m.topics.slice(0, cur)];
 }
 /* pick: "modId" (сам добирає теми) або "modId/topicId" (конкретна тема). */
 function selectedTopics(pick) {
@@ -214,7 +223,7 @@ function mistakeList(pick) {
 function buildFixPlan(pick, minutes) {
   const B = minutes * 60, steps = []; let t = 0;
   for (const it of mistakeList(pick)) { if (t >= B) break; const c = COST[it.kind] || 45; t += c; steps.push({ t: 'item', id: it.id, cost: c, phase: 'fix' }); }
-  return { steps, topics: [], budget: B };
+  return { steps, topics: [], budget: B, fixOnly: true };
 }
 function planSummary(plan) {
   const sum = p => plan.steps.filter(s => s.phase === p).reduce((a, s) => a + s.cost, 0);
@@ -420,8 +429,9 @@ function renderLaunch() {
     startSession(p);
   });
 }
+const FIX_IN_SESSION = 3;
 function startSession(plan) {
-  S.session = { steps: plan.steps, idx: 0, elapsed: 0, budget: plan.budget, wrong: [], ok: 0, done: 0, started: LP.today() };
+  S.session = { steps: plan.steps, idx: 0, elapsed: 0, budget: plan.budget, wrong: [], ok: 0, done: 0, started: LP.today(), fixOnly: !!plan.fixOnly };
   LP.save(); location.hash = '#/session';
 }
 
@@ -480,7 +490,9 @@ function viewSession() {
     if (step.t === 'item') {
       LP.grade(step.id, ok); ses.done++; if (ok) ses.ok++;
       if (!ok) ses.wrong.push(step.id);
-      if (!ok && !step.again) ses.steps.push({ t: 'item', id: step.id, cost: step.cost, phase: 'fix', again: true });
+      // повтор наприкінці: у «Роботі над помилками» — кожна помилка раз, у звичайній сесії — лише перші FIX_IN_SESSION
+      const repeats = ses.steps.filter(x => x.again).length;
+      if (!ok && !step.again && (ses.fixOnly || repeats < FIX_IN_SESSION)) ses.steps.push({ t: 'item', id: step.id, cost: step.cost, phase: 'fix', again: true });
     } else { S.read[step.mod + ':' + step.topic] = LP.today(); }
     LP.save();
   }, () => { flushTime(); ses.idx++; LP.save(); viewSession(); scrollTo(0, 0); });
@@ -504,7 +516,7 @@ function viewDone() {
       <div class="kv"><b>${pct}%</b><span>правильно</span></div>
       <div class="kv"><b>🔥 ${LP.streak()}</b><span>днів поспіль</span></div>
     </div>
-    ${wrong.length ? `<h3>Помилки сьогодні — повернуться завтра</h3><ul class="wrong">${wrong.map(w => `<li>${inline(promptText(w.item))} <span class="muted sm">· ${esc(w.topic.name)}</span></li>`).join('')}</ul>` : '<p>Без помилок. Ці питання повернуться через кілька днів.</p>'}
+    ${wrong.length ? `<h3>Помилки сьогодні</h3><p class="muted sm">Повернуться завтра в повторенні й чекають у блоці «Робота над помилками».</p><ul class="wrong">${wrong.map(w => `<li>${inline(promptText(w.item))} <span class="muted sm">· ${esc(w.topic.name)}</span></li>`).join('')}</ul>` : '<p>Без помилок. Ці питання повернуться через кілька днів.</p>'}
     <div class="row"><a class="btn pri" href="#/" id="home">На головну</a><a class="btn" href="#/progress">Прогрес</a></div>
   </section>`;
   $('#home').addEventListener('click', () => { S.session = null; LP.save(); });

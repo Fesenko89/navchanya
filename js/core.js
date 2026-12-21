@@ -18,7 +18,8 @@ const LP = (() => {
     m.source = source || 'built-in';
     m.topics = (m.topics || []).map(t => {
       t.id = t.id || slug(t.name);
-      t.items = (t.items || []).map(it => Object.assign({}, it, { id: m.id + ':' + t.id + ':' + hash(it.kind + itemKey(it)) }));
+      t.items = (t.items || []).map(it => Object.assign({}, it, { id: m.id + ':' + t.id + ':' + (it.key || hash(it.kind + itemKey(it))) }));
+      // key — постійний ідентифікатор: правка тексту питання не скидає прогрес
       return t;
     });
     return m;
@@ -37,7 +38,7 @@ const LP = (() => {
       const t = m.topics.find(x => x.id === tid); if (!t) return console.warn('extend: немає теми', modId, tid);
       if (p.full) t.full = p.full;
       (p.items || []).forEach(it => {
-        const id = m.id + ':' + t.id + ':' + hash(it.kind + itemKey(it));
+        const id = m.id + ':' + t.id + ':' + (it.key || hash(it.kind + itemKey(it)));
         if (!t.items.some(x => x.id === id)) t.items.push(Object.assign({}, it, { id }));
       });
     });
