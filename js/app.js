@@ -405,7 +405,7 @@ function renderLaunch() {
   const box = $('#launch'); if (!box) return;
   box.classList.toggle('sticky', S.pick.length > 0);
   const plan = buildPlan(S.pick, S.minutes), s = planSummary(plan);
-  const mins = [20, 30, 40, 60];
+  const mins = [10, 20, 30, 40, 60];
   box.innerHTML = `
     <div class="row between">
       <div class="seg" role="group" aria-label="Тривалість">${mins.map(n => `<button data-min="${n}" aria-pressed="${n === S.minutes}">${n} хв</button>`).join('')}</div>
@@ -712,7 +712,7 @@ function viewSettings() {
   app.innerHTML = `<h1>Налаштування</h1>
   <div class="card stack">
     <label>Тема оформлення <select id="theme"><option value="">як у системі</option><option value="light">світла</option><option value="dark">темна</option></select></label>
-    <label>Тривалість за замовчуванням <select id="mins">${[20, 30, 40, 60].map(n => `<option ${n === S.minutes ? 'selected' : ''}>${n}</option>`).join('')}</select> хв</label>
+    <label>Тривалість за замовчуванням <select id="mins">${[10, 20, 30, 40, 60].map(n => `<option ${n === S.minutes ? 'selected' : ''}>${n}</option>`).join('')}</select> хв</label>
   </div>
   <h2>Університет (lektsii)</h2>
   <div class="card stack"><div>Стан: <b>${{ ok: 'підтягнуто щойно', cache: 'з кешу', loading: 'завантажую…', error: 'помилка', idle: '—' }[u.status]}</b>${u.built ? ' · база зібрана ' + esc(u.built) : ''}${u.error ? ` · <span class="warn">${esc(u.error)}</span>` : ''}</div>
