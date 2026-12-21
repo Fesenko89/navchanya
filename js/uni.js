@@ -27,7 +27,26 @@ const UNI = (() => {
 
   /* Тема = одна лекція чи матеріал (як у самій lektsii), у порядку дат.
      Конспект для сесії — короткі шпаргалки й підсумки цієї лекції; повний конспект видно в «Матеріалах». */
+  /* Бот інколи заводить лекцію як окремий «предмет» із загальною назвою.
+     Тут такі записи приєднуються до правильного предмета (id з lektsii). */
+  const SUBJECT_ALIAS = { 13: 4 };   // «Лекція» (сталий стан і стомлення) → Фізіологія рухової активності і спорту
+  function fold(D) {
+    const subjects = D.subjects.map(s => Object.assign({}, s, { meta: Object.assign({}, s.meta || {}) }));
+    const byId = new Map(subjects.map(s => [s.id, s]));
+    const to = id => (SUBJECT_ALIAS[id] && byId.has(SUBJECT_ALIAS[id])) ? SUBJECT_ALIAS[id] : id;
+    subjects.filter(s => to(s.id) !== s.id).forEach(s => {
+      const t = byId.get(to(s.id)).meta;
+      ['glossary', 'exam', 'topics'].forEach(k => { if (s.meta[k] && s.meta[k].length) t[k] = [...(t[k] || []), ...s.meta[k]]; });
+    });
+    return Object.assign({}, D, {
+      subjects: subjects.filter(s => to(s.id) === s.id),
+      items: (D.items || []).map(i => to(i.sub) === i.sub ? i : Object.assign({}, i, { sub: to(i.sub) })),
+      sources: (D.sources || []).map(x => to(x.sub) === x.sub ? x : Object.assign({}, x, { sub: to(x.sub) }))
+    });
+  }
+
   function convert(D) {
+    D = fold(D);
     const pick = i => {
       const o = { kind: i.kind, level: i.level };
       if (i.kind === 'quiz') Object.assign(o, { q: i.q, options: i.options, answer: i.answer, explain: i.explain });
