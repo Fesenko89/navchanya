@@ -70,7 +70,10 @@ const topicOf = (m, tid) => m && m.topics.find(t => t.id === tid);
 function stats(items) {
   let due = 0, fresh = 0, done = 0;
   items.forEach(it => { if (LP.isNew(it.id)) fresh++; else if (LP.isDue(it.id)) due++; if (LP.mastered(it.id)) done++; });
-  return { due, fresh, done, total: items.length, pct: items.length ? Math.round(done / items.length * 100) : 0 };
+  // пройдено — хоч раз відповів правильно; закріплено — коробка ≥ 4 (4 правильні відповіді з інтервалами 1–2–4 дні)
+  const passed = items.filter(it => (S.srs[it.id] || {}).ok > 0).length;
+  const P = n => items.length ? Math.round(n / items.length * 100) : 0;
+  return { due, fresh, done, passed, total: items.length, pct: P(done), ppct: P(passed) };
 }
 const allItems = m => m.topics.flatMap(t => t.items);
 function sheetWords(t) { return (t.cheatsheet || '').split(/\s+/).length; }
@@ -313,7 +316,7 @@ function groupBlock(g, list, pick) {
     <div class="ghead">
       <button class="gpick" data-group="${esc(g)}" aria-pressed="${whole}" title="Обрати весь блок: теми підберуться випадково">
         <span class="gico">${BLOCKS[g] || '📘'}</span>
-        <span class="tt"><b>${esc(g)}</b><span class="muted sm">${list.length} предм. · ${st.due ? `<em class="due">${st.due} повторити</em> · ` : ''}${st.fresh} нових · ${st.pct}% вивчено</span>
+        <span class="tt"><b>${esc(g)}</b><span class="muted sm">${list.length} предм. · ${st.due ? `<em class="due">${st.due} повторити</em> · ` : ''}${st.fresh} нових · ${st.ppct}% пройдено${st.pct ? ` · ${st.pct}% закріплено` : ''}</span>
           ${whole ? '<span class="gsel sm">🎲 Увесь блок — теми випадково</span>' : chosen.length ? `<span class="gsel sm">Обрано: ${chosen.map(m => esc(m.icon + ' ' + m.name)).join(', ')}</span>` : ''}</span>
         <span class="check" aria-hidden="true">✓</span>
       </button>
@@ -360,16 +363,16 @@ function tile(m, pick) {
     <button class="tile-main" aria-pressed="${on}">
       <span class="ico">${m.icon || '📘'}</span>
       <span class="tt"><b>${esc(m.name)}</b>
-      <span class="muted sm">${st.due ? `<em class="due">${st.due} повторити</em> · ` : ''}${st.fresh} нових · ${st.pct}% вивчено</span></span>
+      <span class="muted sm">${st.due ? `<em class="due">${st.due} повторити</em> · ` : ''}${st.fresh} нових · ${st.ppct}% пройдено${st.pct ? ` · ${st.pct}% закріплено` : ''}</span></span>
       <span class="check" aria-hidden="true">✓</span>
     </button>
     <button class="tile-more" aria-label="Теми: ${esc(m.name)}">теми ▾</button>
     <div class="topics">${m.topics.map(t => {
       const s = stats(t.items), sel = pick.has(m.id + '/' + t.id);
       return `<button class="tchip${sel ? ' on' : ''}" data-topic="${esc(t.id)}" aria-pressed="${sel}" title="${s.total} питань">
-        ${esc(t.name)} <small>${s.due ? '↻' + s.due + ' ' : ''}${s.pct}%</small></button>`;
+        ${esc(t.name)} <small>${s.due ? '↻' + s.due + ' ' : ''}${s.ppct}%</small></button>`;
     }).join('')}</div>
-    <div class="prog"><i style="width:${st.pct}%"></i></div>
+    <div class="prog" title="пройдено ${st.ppct}%, закріплено ${st.pct}%"><i style="width:${st.ppct}%"></i></div>
   </div>`;
 }
 function togglePick(key, tileEl) {
@@ -633,7 +636,7 @@ function viewLibrary(mid, tid) {
     <div id="res"></div><div id="lib">
     ${groups.map(([g, l]) => `<h3 class="grp">${esc(g)}</h3><div class="grid">${l.map(m => { const s = stats(allItems(m));
       return `<a class="card mcard" href="#/library/${encodeURIComponent(m.id)}" style="--c:${m.color}"><span class="ico">${m.icon || '📘'}</span><b>${esc(m.name)}</b>
-        <span class="muted sm">${m.topics.length} тем · ${s.total} питань · ${s.pct}%</span><div class="prog"><i style="width:${s.pct}%"></i></div></a>`; }).join('')}</div>`).join('')}</div>`;
+        <span class="muted sm">${m.topics.length} тем · ${s.total} питань · ${s.ppct}% пройдено${s.pct ? ` · ${s.pct}% закріплено` : ''}</span><div class="prog"><i style="width:${s.ppct}%"></i></div></a>`; }).join('')}</div>`).join('')}</div>`;
   $('#q').addEventListener('input', e => search(e.target.value));
 }
 function search(q) {
@@ -651,13 +654,13 @@ function viewModule(m) {
   app.innerHTML = `<p><a href="#/library">← Матеріали</a></p><h1>${m.icon || ''} ${esc(m.name)}</h1>${m.about ? `<p class="muted">${esc(m.about)}</p>` : ''}
     <div class="list card">${m.topics.map(t => { const s = stats(t.items);
       return `<a class="lrow" href="#/library/${encodeURIComponent(m.id)}/${encodeURIComponent(t.id)}"><span><b>${esc(t.name)}</b><br><span class="muted sm">${s.total} питань${s.due ? ' · ' + s.due + ' на повторення' : ''}${S.read[m.id + ':' + t.id] ? ' · конспект прочитано' : ''}</span></span>
-        <span class="pct">${s.pct}%</span></a>`; }).join('')}</div>`;
+        <span class="pct" title="закріплено ${s.pct}%">${s.ppct}%</span></a>`; }).join('')}</div>`;
 }
 function viewTopic(m, tid) {
   const t = topicOf(m, tid); if (!t) return viewModule(m);
   const s = stats(t.items);
   app.innerHTML = `<p><a href="#/library/${encodeURIComponent(m.id)}">← ${esc(m.name)}</a></p><h1>${esc(t.name)}</h1>
-    <div class="row"><button class="btn pri" id="train">Потренувати цю тему · 15 хв</button><span class="muted sm">${s.total} питань · ${s.pct}% вивчено</span></div>
+    <div class="row"><button class="btn pri" id="train">Потренувати цю тему · 15 хв</button><span class="muted sm">${s.total} питань · ${s.passed} пройдено · ${s.done} закріплено</span></div>
     ${t.cheatsheet ? `<article class="card md">${md(t.cheatsheet)}</article>` : ''}
     ${t.full ? `<details class="card"><summary><b>${m.group === 'Університет' ? 'Повний конспект лекції' : 'Детальніше: розбір теми'}</b> <span class="muted sm">${Math.max(1, Math.ceil(t.full.split(/\s+/).length / 130))} хв читання</span></summary><div class="md">${md(t.full)}</div></details>` : ''}
     ${t.items.length ? `<h2>Питання теми</h2><div class="card list">${t.items.map(it => { const r = S.srs[it.id];
@@ -700,8 +703,8 @@ function viewProgress() {
   <h2>Останні 18 тижнів</h2><div class="card"><div class="heat">${cells.join('')}</div><div class="muted sm">Світліше — менше 15 хв, найтемніше — 45+ хв.</div></div>
   <h2>Час за 30 днів</h2><div class="card">${Object.keys(last30).length ? Object.entries(last30).sort((a, b) => b[1] - a[1]).map(([k, v]) => { const m = modById(k);
     return `<div class="hbar"><span>${m ? esc(m.icon + ' ' + m.name) : esc(k)}</span><i style="width:${v / maxM * 100}%;background:${m ? m.color : '#888'}"></i><b>${fmtMin(v)}</b></div>`; }).join('') : '<p class="muted">Ще нема даних. Пройди першу сесію.</p>'}</div>
-  <h2>Вивчено за предметами</h2><div class="card">${LP.modules.map(m => { const s = stats(allItems(m));
-    return `<div class="hbar"><span>${esc(m.icon + ' ' + m.name)}</span><i style="width:${s.pct}%;background:${m.color}"></i><b>${s.done}/${s.total}</b></div>`; }).join('')}
+  <h2>Прогрес за предметами</h2><p class="muted sm">Смуга — пройдено (хоч раз відповів правильно). Закріплене питання — 4 правильні відповіді з інтервалами 1, 2 і 4 дні.</p><div class="card">${LP.modules.map(m => { const s = stats(allItems(m));
+    return `<div class="hbar"><span>${esc(m.icon + ' ' + m.name)}</span><i style="width:${s.ppct}%;background:${m.color}"></i><b>${s.passed}/${s.total} · закр. ${s.done}</b></div>`; }).join('')}
     <div class="muted sm">«Вивчено» — питання, яке ти правильно відповів щонайменше 4 рази поспіль з інтервалами.</div></div>`;
 }
 
