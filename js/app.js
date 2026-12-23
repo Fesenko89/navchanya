@@ -125,10 +125,10 @@ function courseOrder(m) {
   return [...m.topics.slice(cur), ...m.topics.slice(0, cur)];
 }
 /* pick: "modId" (сам добирає теми) або "modId/topicId" (конкретна тема). */
-function selectedTopics(pick) {
-  const out = [];
+function selectedTopics(pick, minutes = 30) {
+  const out = [], perGroup = minutes <= 10 ? 1 : minutes <= 20 ? 2 : 3;
   pick.forEach(p => {
-    if (p.startsWith('group:')) { out.push(...randomFromGroup(p.slice(6))); return; }
+    if (p.startsWith('group:')) { out.push(...randomFromGroup(p.slice(6), perGroup)); return; }
     const [mid, tid] = p.split('/'); const m = modById(mid); if (!m) return;
     if (tid) { const t = topicOf(m, tid); if (t) out.push({ m, t }); return; }
     // авто: спершу теми з боргами, далі перша тема, де ще є нове
@@ -140,9 +140,10 @@ function selectedTopics(pick) {
   return out;
 }
 
+const SHEET_SHARE = 0.4, MIN_Q = 3;   // конспект ≤ 40% часу теми; щонайменше 3 питання на тему
 function buildPlan(pick, minutes) {
   const B = minutes * 60;
-  const topics = selectedTopics(pick).map(x => ({ m: x.m, t: Object.assign({}, x.t, { items: x.t.items.filter(NC) }) }));
+  const topics = selectedTopics(pick, minutes).map(x => ({ m: x.m, t: Object.assign({}, x.t, { items: x.t.items.filter(NC) }) }));
   const mods = [...new Set(topics.map(x => x.m))];
   const steps = [], used = new Set();
   const add = (s, phase) => { s.phase = phase; steps.push(s); if (s.id) used.add(s.id); return s.cost; };
@@ -162,9 +163,10 @@ function buildPlan(pick, minutes) {
   let spent = 0;
   topics.forEach(({ m, t }, k) => {
     let b = 0; const cap = per * (k + 1) - spent; // невитрачене переходить далі
-    if (t.cheatsheet && sheetFresh(m, t)) b += add({ t: 'sheet', mod: m.id, topic: t.id, cost: sheetCost(t) }, 'new');
+    if (t.cheatsheet && sheetFresh(m, t) && sheetCost(t) <= cap * SHEET_SHARE) b += add({ t: 'sheet', mod: m.id, topic: t.id, cost: sheetCost(t) }, 'new');
     const fresh = mixKinds(t.items.filter(i => LP.isNew(i.id) && !used.has(i.id)));
-    for (const it of fresh) { const c = COST[it.kind] || 40; if (b + c > cap && b > 0) break; b += add({ t: 'item', id: it.id, cost: c }, 'new'); }
+    let q = 0;
+    for (const it of fresh) { const c = COST[it.kind] || 40; if (b + c > cap && q >= MIN_Q) break; b += add({ t: 'item', id: it.id, cost: c }, 'new'); q++; }
     spent += b;
   });
   // часу лишилось — беремо наступні теми тих самих предметів (лише для авто-вибору)
@@ -178,7 +180,7 @@ function buildPlan(pick, minutes) {
       if (!t) continue;
       chosen.add(m.id + '/' + t.id); topics.push({ m, t: Object.assign({}, t, { items: t.items.filter(NC) }) }); added = true;
       const cap = B - rev - spent - reserve; let b = 0;
-      if (t.cheatsheet && sheetFresh(m, t) && sheetCost(t) < cap) b += add({ t: 'sheet', mod: m.id, topic: t.id, cost: sheetCost(t) }, 'new');
+      if (t.cheatsheet && sheetFresh(m, t) && sheetCost(t) <= cap * SHEET_SHARE) b += add({ t: 'sheet', mod: m.id, topic: t.id, cost: sheetCost(t) }, 'new');
       for (const it of mixKinds(t.items.filter(i => LP.isNew(i.id) && !used.has(i.id)))) {
         const c = COST[it.kind] || 40; if (b + c > cap) break; b += add({ t: 'item', id: it.id, cost: c }, 'new');
       }
@@ -195,6 +197,13 @@ function buildPlan(pick, minutes) {
   if (total < B * 0.6) {
     const ahead = topics.flatMap(x => x.t.items).filter(i => !used.has(i.id) && !LP.isNew(i.id)).sort((a, b) => S.srs[a.id].due.localeCompare(S.srs[b.id].due));
     for (const it of ahead) { if (total >= B) break; total += add({ t: 'item', id: it.id, cost: COST[it.kind] || 40 }, 'check'); }
+  }
+  if (!steps.some(x => x.t === 'item')) {
+    const pool = mixKinds(topics.flatMap(x => x.t.items).filter(i => !used.has(i.id)));
+    if (pool.length) {
+      steps.length = 0; let tt = 0;
+      for (const it of pool) { if (tt >= B && steps.length >= MIN_Q) break; tt += add({ t: 'item', id: it.id, cost: COST[it.kind] || 40 }, LP.isNew(it.id) ? 'new' : 'check'); }
+    }
   }
   const order = { review: 0, new: 1, check: 2 };
   steps.sort((a, b) => order[a.phase] - order[b.phase]);
@@ -271,7 +280,7 @@ function viewToday() {
   ${fixBlock()}
   ${cardsBlock()}
 
-  <div class="launch card" id="launch"></div>`;
+  `;
 
   $('#dropSes') && $('#dropSes').addEventListener('click', () => { S.session = null; LP.save(); render(); });
   $$('.gopen').forEach(h => h.addEventListener('click', () => {
@@ -406,23 +415,19 @@ function togglePick(key, tileEl) {
 }
 function renderLaunch() {
   const box = $('#launch'); if (!box) return;
-  box.classList.toggle('sticky', S.pick.length > 0);
+  box.hidden = false; document.body.classList.add('has-launch');
   const plan = buildPlan(S.pick, S.minutes), s = planSummary(plan);
   const mins = [10, 20, 30, 40, 60];
+  const nq = plan.steps.filter(x => x.t === 'item').length, ns = s.n - nq;
+  const names = plan.topics.map(k => { const [a, b] = k.split('/'); const m = modById(a); return (m.icon || '') + ' ' + topicOf(m, b).name; });
   box.innerHTML = `
-    <div class="row between">
-      <div class="seg" role="group" aria-label="Тривалість">${mins.map(n => `<button data-min="${n}" aria-pressed="${n === S.minutes}">${n} хв</button>`).join('')}</div>
-      <span class="muted sm">${S.pick.length ? `${plan.topics.length} тем · ${s.n} кроків` : 'нічого не обрано'}</span>
-    </div>
-    ${S.pick.length ? `<div class="planbar">
-      ${s.review ? `<i class="r" style="flex:${s.review}">Повторення ~${fmtMin(s.review)}</i>` : ''}
-      ${s.new ? `<i class="n" style="flex:${s.new}">Нове ~${fmtMin(s.new)}</i>` : ''}
-      ${s.check ? `<i class="c" style="flex:${s.check}">Закріплення ~${fmtMin(s.check)}</i>` : ''}
-    </div>
-    <div class="muted sm">${plan.topics.map(k => { const [a, b] = k.split('/'); const m = modById(a); return esc((m.icon || '') + ' ' + topicOf(m, b).name); }).join(' · ')}</div>` : ''}
-    <div class="golaunch"><button class="btn pri big" id="go" ${s.n ? '' : 'disabled'}>Погнали · ${S.minutes} хв</button>
-    <button class="btn big dice" id="dice" title="3 випадкові теми з різних предметів">🎲 Випадкові теми</button></div>`;
-  $$('[data-min]', box).forEach(b => b.addEventListener('click', () => { S.minutes = +b.dataset.min; LP.save(); renderLaunch(); }));
+    <div class="seg" role="group" aria-label="Тривалість">${mins.map(n => `<button data-min="${n}" aria-pressed="${n === S.minutes}">${n} хв</button>`).join('')}</div>
+    <span class="lb-info muted sm" title="${esc(names.join(' · '))}">${S.pick.length
+      ? `<b>${nq} ${nq % 10 >= 1 && nq % 10 <= 4 && (nq % 100 < 11 || nq % 100 > 14) ? 'питання' : 'питань'}</b>${ns ? ` + ${ns} конспект${ns > 1 ? 'и' : ''}` : ''} · ${esc(names.join(' · '))}`
+      : 'Обери блок нижче або тисни 🎲'}</span>
+    <button class="btn pri" id="go" ${s.n ? '' : 'disabled'}>Погнали · ${S.minutes} хв</button>
+    <button class="btn dice" id="dice" title="3 випадкові теми з різних предметів">🎲<span class="lb-t"> Випадкові</span></button>`;
+  $$('[data-min]', box).forEach(b => b.addEventListener('click', () => { S.minutes = +b.dataset.min; LP.save(); const y = scrollY; viewToday(); scrollTo(0, y); }));
   $('#go').addEventListener('click', () => startSession(plan));
   $('#dice').addEventListener('click', () => {
     const pick = randomPick(3);
@@ -763,6 +768,7 @@ function render() {
   if (page !== 'session') stopTimer();
   app.classList.add('enter'); clearTimeout(render.t); render.t = setTimeout(() => app.classList.remove('enter'), 900);
   $$('[data-nav]').forEach(n => n.classList.toggle('on', n.dataset.nav === (page || 'today')));
+  const lb = $('#launch'); if (lb && page) { lb.hidden = true; lb.innerHTML = ''; document.body.classList.remove('has-launch'); }
   if (page === 'session') viewSession();
   else if (page === 'library') viewLibrary(a, b);
   else if (page === 'progress') viewProgress();

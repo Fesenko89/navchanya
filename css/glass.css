@@ -242,3 +242,20 @@ main.enter > *:nth-child(n+6) { animation-delay: .25s; }
 
 /* підказка над карткою */
 .step .ctx { font-size: .8em; color: var(--mut); margin: -2px 0 8px; line-height: 1.35; }
+
+/* Панель запуску в шапці */
+.top { flex-wrap: wrap; }
+.launchbar { flex-basis: 100%; display: flex; align-items: center; gap: 10px; padding-top: 8px; border-top: 1px solid var(--glass-border, var(--line)); min-width: 0; }
+.launchbar[hidden] { display: none; }
+.launchbar .seg { flex: none; }
+.launchbar .lb-info { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.launchbar .lb-info b { color: var(--fg); }
+.launchbar .btn { flex: none; margin: 0; padding: 8px 16px; white-space: nowrap; }
+@media (max-width: 760px) {
+  .launchbar { flex-wrap: wrap; gap: 6px; }
+  .launchbar .lb-info { display: none; }
+  .launchbar .seg { flex-basis: 100%; justify-content: space-between; }
+  .launchbar .seg button { padding: 5px 10px; }
+  .launchbar #go { flex: 1; }
+  .launchbar .lb-t { display: none; }
+}
